@@ -22,11 +22,11 @@ impl DialectProcessor for SqliteProcessor {
         &SQLITE_TOKENIZER
     }
 
-    fn migration_to_sql(
+    fn plan_migration(
         &self,
         migration: &Migration,
         start: &Schema,
-    ) -> Result<Vec<String>, DialectError> {
+    ) -> Result<Vec<crate::sql_plan::Statement>, DialectError> {
         migration_to_sql(migration, start)
     }
 
@@ -791,7 +791,7 @@ fn validate_target_references(state: &Schema, table: &Table) -> Result<(), Diale
     Ok(())
 }
 
-fn operation_to_sql(op: &Operation) -> Result<Vec<String>, DialectError> {
+fn operation_to_sql(op: &Operation, state: Option<&Schema>) -> Result<Vec<String>, DialectError> {
     crate::migration_normalize::ensure_operation_is_canonical(op).map_err(|error| {
         DialectError::Unsupported("migration invariant".to_string(), error.to_string())
     })?;
@@ -838,7 +838,12 @@ fn operation_to_sql(op: &Operation) -> Result<Vec<String>, DialectError> {
         } => Ok(vec![drop_index_sql(index, *concurrent)?]),
         Operation::Statement { up, .. } => Ok(vec![up.clone()]),
         Operation::InsertRow { .. } | Operation::UpdateRow { .. } | Operation::DeleteRow { .. } => {
-            crate::managed_rows::sql::render(crate::dialects::Dialect::Sqlite, op)
+            match state {
+                Some(schema) => {
+                    crate::managed_rows::sql::render_with_schema(super::Dialect::Sqlite, op, schema)
+                }
+                None => crate::managed_rows::sql::render(super::Dialect::Sqlite, op),
+            }
         }
         Operation::CreateView { view } => {
             if let Some(raw) = view.raw_sql() {
@@ -982,7 +987,8 @@ fn create_trigger_sql(table_name: &str, trigger: &TriggerDef) -> Result<String, 
 pub(crate) fn migration_to_sql(
     migration: &Migration,
     start: &Schema,
-) -> Result<Vec<String>, DialectError> {
+) -> Result<Vec<crate::sql_plan::Statement>, DialectError> {
+    use crate::managed_rows::Execution;
     let mut state = start.clone();
     let mut stmts = Vec::new();
     let mut index = 0;
@@ -1017,11 +1023,17 @@ pub(crate) fn migration_to_sql(
                     format!("SQLite table rebuild target '{table_name}' is missing after replay"),
                 )
             })?;
-            stmts.extend(rebuild_table_sql(&state, before, after, group)?);
+            stmts.extend(
+                rebuild_table_sql(&state, before, after, group)?
+                    .into_iter()
+                    .map(|sql| (sql, Execution::Ordinary)),
+            );
             state = next_state;
             index = end;
         } else {
-            stmts.extend(operation_to_sql(op)?);
+            let execution = Execution::for_operation(op);
+            let sql = operation_to_sql(op, Some(&state))?;
+            stmts.extend(sql.into_iter().map(|statement| (statement, execution)));
             state = apply_ops(state, std::slice::from_ref(op))?;
             index += 1;
         }
@@ -1035,7 +1047,7 @@ pub fn validate_migration(m: &Migration) -> Result<(), DialectError> {
         if rebuild_table_name(op).is_some() {
             continue;
         }
-        operation_to_sql(op)?;
+        operation_to_sql(op, None)?;
     }
     Ok(())
 }

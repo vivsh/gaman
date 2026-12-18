@@ -332,14 +332,14 @@ mod tests {
         assert!(error.contains("unknown entity filter kind"));
     }
 
-    /// Verifies protocol v3 is rejected before a portable command can run.
+    /// Rejects pre-typed-row hosts before a portable command can run.
     #[test]
     fn older_protocol_is_rejected_before_execution() {
         assert!(matches!(
-            validate_protocol_version(3),
+            validate_protocol_version(6),
             Err(CommandError::UnsupportedProtocolVersion {
                 expected: COMMAND_PROTOCOL_VERSION,
-                observed: 3,
+                observed: 6,
             })
         ));
     }

@@ -13,7 +13,7 @@ fn row(values: &[(&str, serde_json::Value)]) -> ManagedRow {
     ManagedRow {
         values: values
             .iter()
-            .map(|(name, value)| ((*name).to_string(), ManagedValue(value.clone())))
+            .map(|(name, value)| ((*name).to_string(), ManagedValue::from(value.clone())))
             .collect(),
     }
 }
@@ -83,10 +83,16 @@ fn serde_value_matrix_is_canonical() {
     let second = ManagedRow::from_serializable(&record).expect("serialize supported values again");
 
     assert_eq!(first, second);
-    assert_eq!(first.values["bytes"].0, serde_json::json!([0, 127, 255]));
-    assert_eq!(first.values["unsigned"].0, serde_json::json!(u64::MAX));
     assert_eq!(
-        first.values["object"].0,
+        first.values["bytes"].as_legacy().unwrap().clone(),
+        serde_json::json!([0, 127, 255])
+    );
+    assert_eq!(
+        first.values["unsigned"].as_legacy().unwrap().clone(),
+        serde_json::json!(u64::MAX)
+    );
+    assert_eq!(
+        first.values["object"].as_legacy().unwrap().clone(),
         serde_json::json!({"nested": true})
     );
 }
@@ -478,8 +484,14 @@ fn verification_projects_checked_repairs() {
         let Operation::UpdateRow { old, new, .. } = &changed_report.operations[0] else {
             panic!("expected checked update repair");
         };
-        assert_eq!(old.values["name"].0, serde_json::json!("tampered"));
-        assert_eq!(new.values["name"].0, serde_json::json!("review"));
+        assert_eq!(
+            old.values["name"].as_legacy().unwrap().clone(),
+            serde_json::json!("tampered")
+        );
+        assert_eq!(
+            new.values["name"].as_legacy().unwrap().clone(),
+            serde_json::json!("review")
+        );
     });
 }
 
@@ -520,7 +532,7 @@ fn update_sql_owns_only_changed_columns() {
     let mut new = old.clone();
     new.values.insert(
         "name".to_string(),
-        ManagedValue(serde_json::json!("senior_review")),
+        ManagedValue::from(serde_json::json!("senior_review")),
     );
     let operation = Operation::UpdateRow {
         table_name: "vyuh.task_lanes".to_string(),

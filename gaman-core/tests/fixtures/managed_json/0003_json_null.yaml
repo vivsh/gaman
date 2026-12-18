@@ -1,0 +1,10 @@
+dependencies: [0002_insert]
+operations:
+  - type: update_row
+    table_name: documents
+    key: [id]
+    old: {id: managed, metadata: null}
+    new:
+      - format: managed-json-v1
+        values: {id: managed}
+        json: {metadata: 'null'}

@@ -131,8 +131,14 @@ fn table_filter_includes_managed_rows() {
         ManagedRows {
             rows: vec![ManagedRow {
                 values: BTreeMap::from([
-                    ("id".to_string(), ManagedValue("approval".into())),
-                    ("name".to_string(), ManagedValue("review".into())),
+                    (
+                        "id".to_string(),
+                        ManagedValue::from(serde_json::Value::from("approval")),
+                    ),
+                    (
+                        "name".to_string(),
+                        ManagedValue::from(serde_json::Value::from("review")),
+                    ),
                 ]),
             }],
         },
@@ -578,8 +584,14 @@ fn managed_schema(name: &str) -> Schema {
         ManagedRows {
             rows: vec![ManagedRow {
                 values: BTreeMap::from([
-                    ("id".to_string(), ManagedValue("approval".into())),
-                    ("name".to_string(), ManagedValue(name.into())),
+                    (
+                        "id".to_string(),
+                        ManagedValue::from(serde_json::Value::from("approval")),
+                    ),
+                    (
+                        "name".to_string(),
+                        ManagedValue::from(serde_json::Value::from(name)),
+                    ),
                 ]),
             }],
         },

@@ -11,7 +11,7 @@ fn row(values: &[(&str, serde_json::Value)]) -> ManagedRow {
     ManagedRow {
         values: values
             .iter()
-            .map(|(name, value)| ((*name).to_string(), ManagedValue(value.clone())))
+            .map(|(name, value)| ((*name).to_string(), ManagedValue::from(value.clone())))
             .collect::<BTreeMap<_, _>>(),
     }
 }
@@ -436,24 +436,37 @@ fn apply_data_operations(
     for operation in operations {
         match operation {
             Operation::InsertRow { row, .. } => {
-                let id = row.values["id"].0.as_str().expect("string id").to_string();
+                let id = row.values["id"]
+                    .as_legacy()
+                    .unwrap()
+                    .as_str()
+                    .expect("string id")
+                    .to_string();
                 database.insert(
                     id,
                     row.values
                         .iter()
-                        .map(|(name, value)| (name.clone(), value.0.clone()))
+                        .map(|(name, value)| (name.clone(), value.as_legacy().unwrap().clone()))
                         .collect(),
                 );
             }
             Operation::UpdateRow { old, new, .. } => {
-                let id = old.values["id"].0.as_str().expect("string id");
+                let id = old.values["id"]
+                    .as_legacy()
+                    .unwrap()
+                    .as_str()
+                    .expect("string id");
                 let stored = database.get_mut(id).expect("managed update target");
                 for (name, value) in &new.values {
-                    stored.insert(name.clone(), value.0.clone());
+                    stored.insert(name.clone(), value.as_legacy().unwrap().clone());
                 }
             }
             Operation::DeleteRow { row, .. } => {
-                let id = row.values["id"].0.as_str().expect("string id");
+                let id = row.values["id"]
+                    .as_legacy()
+                    .unwrap()
+                    .as_str()
+                    .expect("string id");
                 database.remove(id);
             }
             _ => {}

@@ -3,20 +3,39 @@
 use crate::migration_engine::{Executor, ExecutorError};
 use crate::operations::Operation;
 
-/// Checks ownership-only transitions without firing update triggers; writes retain affected counts.
-pub(crate) async fn execute_checked<E: Executor>(
-    executor: &mut E,
-    operation: &Operation,
-    statement: &str,
-) -> Result<(), ExecutorError> {
-    let count = if matches!(operation, Operation::UpdateRow { old, new, .. }
-        if super::update::removes_only(old, new))
-    {
-        executor.fetch_strings(statement).await?.len() as u64
-    } else {
-        executor.execute_affected(statement).await?
-    };
-    ensure_one_affected(count)
+/// Operation-local execution semantics travel with the rendered SQL through expansion.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Execution {
+    Ordinary,
+    CheckedWrite,
+    OwnershipGuard,
+}
+
+impl Execution {
+    pub(crate) fn for_operation(operation: &Operation) -> Self {
+        match operation {
+            Operation::UpdateRow { old, new, .. } if super::update::removes_only(old, new) => {
+                Self::OwnershipGuard
+            }
+            Operation::InsertRow { .. }
+            | Operation::UpdateRow { .. }
+            | Operation::DeleteRow { .. } => Self::CheckedWrite,
+            _ => Self::Ordinary,
+        }
+    }
+
+    pub(crate) async fn execute<E: Executor>(
+        self,
+        executor: &mut E,
+        sql: &str,
+    ) -> Result<(), ExecutorError> {
+        let count = match self {
+            Self::Ordinary => return executor.execute(sql).await,
+            Self::CheckedWrite => executor.execute_affected(sql).await?,
+            Self::OwnershipGuard => executor.fetch_strings(sql).await?.len() as u64,
+        };
+        ensure_one_affected(count)
+    }
 }
 
 /// Rejects absent/stale rows and broken uniqueness for both writes and ownership guards.

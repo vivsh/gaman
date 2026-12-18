@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::dialects::Dialect;
 use crate::states::{Constraint, Schema, SchemaValidationError, Table};
 
 use super::{ManagedRow, ManagedRows};
@@ -111,6 +112,7 @@ fn validate_row(
     key: &[String],
     row: &ManagedRow,
 ) -> Result<(), String> {
+    validate_json_types(table_name, Some(table), row, None)?;
     for key_column in key {
         let value = row.values.get(key_column).ok_or_else(|| {
             format!("managed row on '{table_name}' is missing key column '{key_column}'")
@@ -163,4 +165,75 @@ fn key_is_eligible(table: &Table, key: &[String], shape: &BTreeSet<&str>) -> boo
 
 fn shape(row: Option<&ManagedRow>) -> Option<BTreeSet<&str>> {
     row.map(|row| row.values.keys().map(String::as_str).collect())
+}
+
+/// Validates explicit JSON documents against their actual declared storage type.
+pub(crate) fn validate_json_schema(
+    schema: &Schema,
+    dialect: Dialect,
+) -> Result<(), SchemaValidationError> {
+    for (name, declaration) in &schema.managed_rows {
+        if let Some(table) = schema.tables.get(name) {
+            for row in &declaration.rows {
+                validate_json_types(name, Some(table), row, Some(dialect))
+                    .map_err(SchemaValidationError::Invalid)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_json_types(
+    name: &str,
+    table: Option<&Table>,
+    row: &ManagedRow,
+    dialect: Option<Dialect>,
+) -> Result<(), String> {
+    for (column, value) in &row.values {
+        let Some(text) = value.json_text() else {
+            continue;
+        };
+        if matches!(dialect, Some(Dialect::Mysql | Dialect::Mariadb)) {
+            return Err("typed JSON is unavailable for this dialect".into());
+        }
+        let valid = table.is_none_or(|table| {
+            table
+                .columns
+                .iter()
+                .find(|field| field.name == *column)
+                .is_some_and(|field| {
+                    !field.primary_key
+                        && field.generated.is_none()
+                        && is_json_column(dialect, &field.col_type)
+                })
+        });
+        if !valid {
+            return Err(format!(
+                "managed column '{name}.{column}' has no supported JSON storage"
+            ));
+        }
+        if dialect == Some(Dialect::Sqlite)
+            && matches!(
+                text.trim_ascii_start().as_bytes().first(),
+                Some(b'-' | b'0'..=b'9')
+            )
+        {
+            return Err(format!(
+                "managed column '{name}.{column}' cannot preserve a numeric JSON document with SQLite numeric affinity"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Plain SQLite TEXT has no managed-JSON intent; only an explicit JSON declaration qualifies.
+pub(super) fn is_json_column(dialect: Option<Dialect>, ty: &str) -> bool {
+    let ty = ty.trim();
+    match dialect {
+        None | Some(Dialect::Postgres) => {
+            ty.eq_ignore_ascii_case("json") || ty.eq_ignore_ascii_case("jsonb")
+        }
+        Some(Dialect::Sqlite) => ty.eq_ignore_ascii_case("json"),
+        _ => false,
+    }
 }

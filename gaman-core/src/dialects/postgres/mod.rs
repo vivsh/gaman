@@ -27,18 +27,33 @@ impl DialectProcessor for PostgresProcessor {
         &POSTGRES_TOKENIZER
     }
 
-    fn migration_to_sql(
+    fn plan_migration(
         &self,
         migration: &Migration,
-        _start: &Schema,
-    ) -> Result<Vec<String>, DialectError> {
+        start: &Schema,
+    ) -> Result<Vec<crate::sql_plan::Statement>, DialectError> {
         validate_migration(migration)?;
-        migration
+        use crate::managed_rows::Execution;
+        let mut sql = Vec::new();
+        let mut state = std::borrow::Cow::Borrowed(start);
+        let last_row = migration
             .operations
             .iter()
-            .map(operation_to_sql)
-            .collect::<Result<Vec<_>, _>>()
-            .map(|chunks| chunks.into_iter().flatten().collect())
+            .rposition(|op| !matches!(Execution::for_operation(op), Execution::Ordinary));
+        for (index, op) in migration.operations.iter().enumerate() {
+            let execution = Execution::for_operation(op);
+            if matches!(execution, Execution::Ordinary) && last_row.is_some_and(|last| index < last)
+            {
+                state.to_mut().apply(op)?;
+            }
+            let statements = operation_to_sql(op, &state)?;
+            sql.extend(
+                statements
+                    .into_iter()
+                    .map(|statement| (statement, execution)),
+            );
+        }
+        Ok(sql)
     }
 
     fn finalize_diff_operations(
@@ -514,7 +529,7 @@ fn drop_index_sql(table_name: &str, index_name: &str, concurrent: bool) -> Strin
     format!("DROP INDEX{} {}", concurrent, index)
 }
 
-fn operation_to_sql(op: &Operation) -> Result<Vec<String>, DialectError> {
+fn operation_to_sql(op: &Operation, state: &Schema) -> Result<Vec<String>, DialectError> {
     crate::migration_normalize::ensure_operation_is_canonical(op).map_err(|error| {
         DialectError::Unsupported("migration invariant".to_string(), error.to_string())
     })?;
@@ -675,7 +690,11 @@ fn operation_to_sql(op: &Operation) -> Result<Vec<String>, DialectError> {
             vec![up.clone()]
         }
         Operation::InsertRow { .. } | Operation::UpdateRow { .. } | Operation::DeleteRow { .. } => {
-            return crate::managed_rows::sql::render(crate::dialects::Dialect::Postgres, op);
+            return crate::managed_rows::sql::render_with_schema(
+                super::Dialect::Postgres,
+                op,
+                state,
+            );
         }
         Operation::CreateFunction { function } => {
             vec![create_function_sql(function)?]

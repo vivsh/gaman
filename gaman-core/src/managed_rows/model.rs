@@ -3,40 +3,79 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// One safely serializable value in a managed database row.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(transparent)]
-pub struct ManagedValue(pub serde_json::Value);
+#[derive(Debug, Clone, PartialEq)]
+pub struct ManagedValue(ManagedValueKind);
+
+#[derive(Debug, Clone, PartialEq)]
+enum ManagedValueKind {
+    Legacy(serde_json::Value),
+    JsonDocument(Box<str>),
+}
+
+impl From<serde_json::Value> for ManagedValue {
+    fn from(value: serde_json::Value) -> Self {
+        Self::legacy(value)
+    }
+}
 
 impl ManagedValue {
+    /// Constructs a value using the unchanged legacy mapping, where null means SQL NULL.
+    pub fn legacy(value: serde_json::Value) -> Self {
+        Self(ManagedValueKind::Legacy(value))
+    }
+
+    /// Creates a JSON document whose top-level value is null, distinct from SQL NULL.
+    /// The target must be a supported JSON column outside the managed row key.
+    pub fn json_null() -> Self {
+        Self(ManagedValueKind::JsonDocument("null".into()))
+    }
+
     /// Reports whether this value is SQL NULL.
     pub fn is_null(&self) -> bool {
-        self.0.is_null()
+        self.as_legacy().is_some_and(serde_json::Value::is_null)
+    }
+
+    /// Borrows the original Serde value, or returns None for an explicit JSON document.
+    pub fn as_legacy(&self) -> Option<&serde_json::Value> {
+        match &self.0 {
+            ManagedValueKind::Legacy(value) => Some(value),
+            ManagedValueKind::JsonDocument(_) => None,
+        }
+    }
+
+    pub(super) fn json_text(&self) -> Option<&str> {
+        match &self.0 {
+            ManagedValueKind::JsonDocument(text) => Some(text),
+            ManagedValueKind::Legacy(_) => None,
+        }
+    }
+
+    pub(super) fn is_json_null(&self) -> bool {
+        self.json_text()
+            .is_some_and(|text| text.trim_ascii() == "null")
+    }
+
+    /// Validates syntax without losing text that a checked repair or its inverse needs.
+    pub(super) fn from_json_text(text: String) -> Result<Self, serde_json::Error> {
+        serde_json::from_str::<serde::de::IgnoredAny>(&text)?;
+        Ok(Self(ManagedValueKind::JsonDocument(text.into_boxed_str())))
     }
 }
 
 /// Column values owned by one managed-row identity.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ManagedRow {
     /// Values keyed by database column name.
     pub values: BTreeMap<String, ManagedValue>,
 }
 
 impl ManagedRow {
-    /// Converts one Serde record into a string-keyed managed row.
+    /// Converts a Serde record or a typed managed row, rejecting invalid fields and envelopes.
     pub fn from_serializable<T: Serialize>(value: &T) -> Result<Self, String> {
         let validation = serde_yaml::to_value(value).map_err(|error| error.to_string())?;
         validate_serialized_value(&validation)?;
         let value = serde_json::to_value(value).map_err(|error| error.to_string())?;
-        let serde_json::Value::Object(values) = value else {
-            return Err("managed row must serialize as an object".to_string());
-        };
-        Ok(Self {
-            values: values
-                .into_iter()
-                .map(|(name, value)| (name, ManagedValue(value)))
-                .collect(),
-        })
+        super::wire::from_record(validation, value)
     }
 
     /// Returns a deterministic row identity for the ordered key columns.
@@ -47,12 +86,15 @@ impl ManagedRow {
                     .values
                     .get(column)
                     .ok_or_else(|| format!("missing key column '{column}'"))?;
+                if value.json_text().is_some() {
+                    return Err(format!("key column '{column}' cannot use typed JSON"));
+                }
                 if value.is_null() {
                     return Err(format!("key column '{column}' cannot be null"));
                 }
                 Ok(format!(
                     "{column}={}",
-                    serde_json::to_string(&value.0).map_err(|error| error.to_string())?
+                    serde_json::to_string(&value.as_legacy()).map_err(|error| error.to_string())?
                 ))
             })
             .collect::<Result<Vec<_>, _>>()

@@ -21,8 +21,8 @@ async fn native_verification_and_repair_preserve_ownership() {
         assert_eq!(preview.verification.findings.len(), 1);
         assert_eq!(preview.operations.len(), 1);
         let Operation::UpdateRow { old, new, .. } = &preview.operations[0] else { panic!("expected checked repair") };
-        assert_eq!(old.values["name"].0.as_str(), Some("changed"));
-        assert_eq!(new.values["name"].0.as_str(), Some("first"));
+        assert_eq!(old.values["name"].as_legacy().and_then(|value| value.as_str()), Some("changed"));
+        assert_eq!(new.values["name"].as_legacy().and_then(|value| value.as_str()), Some("first"));
         assert!(!preview.sql[0].contains("external_note"));
         assert!(preview.sql[0].contains("IS NOT DISTINCT FROM"));
         assert_items(&mut observer, &["external:outside:keep-external", "managed:changed:keep-owned"]).await;

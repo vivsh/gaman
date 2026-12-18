@@ -160,6 +160,34 @@ change, Gaman checks exactly one row against the complete old declaration
 without issuing an update. Setting a value to `null` and dropping a column remain
 separate operations. Rollback of an added managed field uses the same checks.
 
+For PostgreSQL `json` and `jsonb`, and SQLite columns explicitly declared
+`JSON` that store text, managed rows can opt into a JSON literal null:
+
+```yaml
+managed_rows:
+  documents:
+    rows:
+      - - format: managed-json-v1
+          values: {id: example}
+          json: {metadata: 'null'}
+```
+
+The double sequence is deliberate: a legacy row is a column map, so an older
+Gaman rejects the opt-in row instead of silently writing the wrong value.
+Plain YAML `null` still means SQL NULL. The JSON string `"null"` is a distinct
+document. Rust callers can use `ManagedValue::json_null()`; use
+`ManagedValue::from(value)` and `as_legacy()` in place of the old tuple
+constructor and field. Pass a `ManagedRow` or a serializable record containing
+a `ManagedValue` field to `SchemaBuilder::managed_rows`. Portable hosts must
+use protocol v7. Existing map-shaped rows and migration history are unchanged.
+
+PostgreSQL compares `jsonb` documents by value. For `json`, checked writes
+preserve the stored text, including whitespace in non-null documents.
+SQLite's `JSON` declaration has numeric affinity, so Gaman rejects explicit
+top-level JSON numbers that would lose their text representation. JSON strings
+and numbers inside objects or arrays are unaffected. Invalid or non-text SQLite
+documents require manual correction rather than automatic repair.
+
 ## How It Works
 
 ```text

@@ -1714,8 +1714,8 @@ async fn managed_rows_preserve_unmanaged_rows_and_columns() {
     fn managed_row(id: &str, name: &str) -> ManagedRow {
         ManagedRow {
             values: BTreeMap::from([
-                ("id".to_string(), ManagedValue(id.into())),
-                ("name".to_string(), ManagedValue(name.into())),
+                ("id".to_string(), ManagedValue::legacy(id.into())),
+                ("name".to_string(), ManagedValue::legacy(name.into())),
             ]),
         }
     }

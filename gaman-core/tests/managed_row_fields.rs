@@ -83,7 +83,10 @@ fn with_field(mut schema: gaman_core::schema::Schema) -> gaman_core::schema::Sch
         );
     schema.managed_rows.get_mut("model_profiles").unwrap().rows[0]
         .values
-        .insert("auxiliary_output_limit".into(), ManagedValue(json!(2048)));
+        .insert(
+            "auxiliary_output_limit".into(),
+            ManagedValue::from(json!(2048)),
+        );
     schema
 }
 
@@ -198,7 +201,7 @@ fn replay_removes_ownership_only_and_rejects_stale_state() {
     let mut stale = operation.clone();
     if let Operation::UpdateRow { old, .. } = &mut stale {
         old.values
-            .insert("output_limit".into(), ManagedValue(json!(9)));
+            .insert("output_limit".into(), ManagedValue::from(json!(9)));
     }
     assert!(
         schema
@@ -218,6 +221,6 @@ fn replay_removes_ownership_only_and_rejects_stale_state() {
     schema.apply(&operation.inverse().unwrap()).unwrap();
     assert_eq!(
         schema.managed_rows["model_profiles"].rows[0].values["output_limit"],
-        ManagedValue(json!(1024))
+        ManagedValue::from(json!(1024))
     );
 }

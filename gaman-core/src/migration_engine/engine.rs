@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use super::adapters::{Executor, ExecutorError, MigrationStore, TrackingStore};
+use super::adapters::{Executor, MigrationStore, TrackingStore};
 use super::catalog::{
     CatalogMigrationStore, EngineError, MigrationArtifact, MigrationCatalog, MigrationMovement,
 };
@@ -202,7 +202,10 @@ where
     pub async fn execute_untracked(&mut self, sql: &[String]) -> Result<(), EngineError> {
         self.executor.acquire_lock().await?;
         let result = self
-            .execute_untracked_locked(sql, &mut std::collections::HashMap::new())
+            .execute_untracked_locked(
+                sql.iter()
+                    .map(|sql| (sql.as_str(), crate::managed_rows::Execution::Ordinary)),
+            )
             .await;
         let release = self.executor.release_lock().await;
         match (result, release) {
@@ -217,29 +220,33 @@ where
         &mut self,
         operations: &[Operation],
     ) -> Result<Vec<String>, EngineError> {
-        let sql = self.render_operations(operations).await?;
-        let mut checked = checked_row_statements(self.dialect, operations)?;
+        let renderer = SqlPlanRenderer::new(self.dialect, self.migration_snapshot().await?)?;
+        let plan = renderer.plan_operations(operations)?;
         self.executor.acquire_lock().await?;
-        let result = self.execute_untracked_locked(&sql, &mut checked).await;
+        let result = self
+            .execute_untracked_locked(
+                plan.iter()
+                    .map(|(sql, execution)| (sql.as_str(), *execution)),
+            )
+            .await;
         let release = self.executor.release_lock().await;
         match (result, release) {
-            (Ok(()), Ok(())) => Ok(sql),
+            (Ok(()), Ok(())) => Ok(crate::sql_plan::sql_only(plan)),
             (Err(error), _) => Err(error),
             (Ok(()), Err(error)) => Err(error.into()),
         }
     }
 
-    async fn execute_untracked_locked(
+    async fn execute_untracked_locked<'a>(
         &mut self,
-        sql: &[String],
-        checked: &mut std::collections::HashMap<String, Vec<&Operation>>,
+        sql: impl Iterator<Item = (&'a str, crate::managed_rows::Execution)>,
     ) -> Result<(), EngineError> {
         let atomic = self.dialect.supports_transactional_ddl();
         if atomic {
             self.executor.begin().await?;
         }
-        for statement in sql {
-            if let Err(error) = execute_statement(&mut self.executor, statement, checked).await {
+        for (statement, execution) in sql {
+            if let Err(error) = execution.execute(&mut self.executor, statement).await {
                 if atomic {
                     let _ = self.executor.rollback().await;
                 }
@@ -473,17 +480,14 @@ where
         fake: bool,
     ) -> Result<(), EngineError> {
         let sql = (!fake)
-            .then(|| renderer.render_migrations(std::slice::from_ref(migration)))
+            .then(|| renderer.plan_migrations(std::slice::from_ref(migration)))
             .transpose()?;
-        let mut checked = checked_row_statements(self.dialect, &migration.operations)?;
         if migration.atomic {
             self.executor.begin().await?;
         }
         if let Some(statements) = sql {
-            for (statement_ordinal, statement) in statements.iter().enumerate() {
-                if let Err(error) =
-                    execute_statement(&mut self.executor, statement, &mut checked).await
-                {
+            for (statement_ordinal, (statement, execution)) in statements.iter().enumerate() {
+                if let Err(error) = execution.execute(&mut self.executor, statement).await {
                     if migration.atomic {
                         let _ = self.executor.rollback().await;
                     }
@@ -559,23 +563,14 @@ where
         fake: bool,
     ) -> Result<(), EngineError> {
         let sql = (!fake)
-            .then(|| renderer.render_rollback_migrations(std::slice::from_ref(migration)))
+            .then(|| renderer.plan_rollback(std::slice::from_ref(migration)))
             .transpose()?;
-        let inverse = migration
-            .operations
-            .iter()
-            .rev()
-            .filter_map(Operation::inverse)
-            .collect::<Vec<_>>();
-        let mut checked = checked_row_statements(self.dialect, &inverse)?;
         if migration.atomic {
             self.executor.begin().await?;
         }
         if let Some(statements) = sql {
-            for (statement_ordinal, statement) in statements.iter().enumerate() {
-                if let Err(error) =
-                    execute_statement(&mut self.executor, statement, &mut checked).await
-                {
+            for (statement_ordinal, (statement, execution)) in statements.iter().enumerate() {
+                if let Err(error) = execution.execute(&mut self.executor, statement).await {
                     if migration.atomic {
                         let _ = self.executor.rollback().await;
                     }
@@ -607,42 +602,6 @@ where
 
     async fn graph(&mut self) -> Result<(MigrationGraph, Vec<String>), EngineError> {
         Ok(graph_from(&self.migration_snapshot().await?)?)
-    }
-}
-
-/// Borrows the typed operation behind each checked statement for this execution only.
-fn checked_row_statements(
-    dialect: Dialect,
-    operations: &[Operation],
-) -> Result<std::collections::HashMap<String, Vec<&Operation>>, EngineError> {
-    let mut checked = std::collections::HashMap::<String, Vec<&Operation>>::new();
-    for operation in operations {
-        if !matches!(
-            operation,
-            Operation::InsertRow { .. } | Operation::UpdateRow { .. } | Operation::DeleteRow { .. }
-        ) {
-            continue;
-        }
-        let statements = crate::managed_rows::sql::render(dialect, operation)
-            .map_err(|error| EngineError::Config(error.to_string()))?;
-        for statement in statements {
-            checked.entry(statement).or_default().push(operation);
-        }
-    }
-    Ok(checked)
-}
-
-/// Delegates managed statements using operation semantics, never SQL-text classification.
-async fn execute_statement<E: Executor>(
-    executor: &mut E,
-    statement: &str,
-    checked: &mut std::collections::HashMap<String, Vec<&Operation>>,
-) -> Result<(), ExecutorError> {
-    match checked.get_mut(statement).and_then(Vec::pop) {
-        Some(operation) => {
-            crate::managed_rows::execute_checked(executor, operation, statement).await
-        }
-        None => executor.execute(statement).await,
     }
 }
 

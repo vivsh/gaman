@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.40] - 2026-12-18
+
+### Changed
+
+- Managed rows distinguish SQL NULL, JSON null and the JSON string `"null"`.
+  Portable hosts must use protocol v7. The Rust `ManagedValue` tuple field is
+  now private. Use `ManagedValue::from(value)`, `as_legacy()` and `json_null()`.
+  Existing map-shaped rows retain their original meaning.
+
 ### Fixed
 
+- PostgreSQL checked writes and verification respect the different comparison
+  rules for `json` and `jsonb`. SQLite rejects explicit numeric JSON documents
+  that its column affinity would convert to numbers.
 - PostgreSQL 18 inspection exports ordinary `NOT NULL` as column nullability
   and retains constraints with unmodeled semantics as opaque metadata.
 

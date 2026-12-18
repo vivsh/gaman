@@ -467,7 +467,7 @@ fn command_diagnostic(
 mod tests {
     use super::*;
 
-    /// Verifies protocol mismatches use the current protocol-v6 diagnostic contract.
+    /// Verifies protocol mismatches use the current diagnostic contract.
     #[test]
     fn protocol_mismatch_is_structured() {
         let failure = CommandError::UnsupportedProtocolVersion {
@@ -476,7 +476,7 @@ mod tests {
         }
         .failure();
 
-        assert_eq!(failure.protocol_version, 6);
+        assert_eq!(failure.protocol_version, COMMAND_PROTOCOL_VERSION);
         assert_eq!(
             failure.diagnostic.code,
             DiagnosticCode::UnsupportedProtocolVersion

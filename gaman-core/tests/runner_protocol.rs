@@ -179,9 +179,9 @@ fn command_envelope_round_trips_through_json() {
     ));
 }
 
-/// Verifies protocol v6 preserves repeatable migration-generation filters.
+/// Verifies the current protocol preserves repeatable migration-generation filters.
 #[test]
-fn filtered_make_round_trips_through_protocol_v6() {
+fn filtered_make_round_trips_through_protocol() {
     let filters = vec![
         EntityFilter::parse("enum:user_*").expect("enum filter"),
         EntityFilter::parse("table:users").expect("table filter"),
@@ -201,17 +201,60 @@ fn filtered_make_round_trips_through_protocol_v6() {
     let decoded: CommandEnvelope =
         serde_json::from_str(&encoded).expect("deserialize filtered command");
 
-    assert_eq!(decoded.protocol_version, 6);
+    assert_eq!(decoded.protocol_version, COMMAND_PROTOCOL_VERSION);
     assert!(matches!(
         decoded.command,
         Command::Make(MakeCommand::Generate { filters: decoded, .. }) if decoded == filters
     ));
 }
 
-/// Verifies protocol version six is explicit so older hosts cannot ignore sequence semantics.
+/// Protocol v7 exposes typed JSON rows in both generation requests and responses.
 #[test]
-fn sequence_protocol_version_is_six() {
-    assert_eq!(COMMAND_PROTOCOL_VERSION, 6);
+fn typed_rows_use_protocol_seven() {
+    let mut schema = gaman_core::schema::Schema::default();
+    let rows = serde_yaml::from_str(
+        "rows: [[{format: managed-json-v1, values: {id: 1}, json: {metadata: 'null'}}]]",
+    )
+    .unwrap();
+    schema.managed_rows.insert("documents".into(), rows);
+    let request = CommandEnvelope {
+        protocol_version: COMMAND_PROTOCOL_VERSION,
+        command: Command::Make(MakeCommand::Generate {
+            schema,
+            name: None,
+            dry_run: true,
+            decisions: vec![],
+            filters: vec![],
+        }),
+    };
+    let decoded: CommandEnvelope =
+        serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
+    assert_eq!(decoded.protocol_version, 7);
+    let Command::Make(MakeCommand::Generate { schema, .. }) = decoded.command else {
+        panic!("generate request")
+    };
+    let row = &schema.managed_rows["documents"].rows[0];
+    assert_eq!(
+        row.values["metadata"],
+        gaman_core::managed_rows::ManagedValue::json_null()
+    );
+    let migration = Migration {
+        id: "0001_docs".into(),
+        dependencies: vec![],
+        atomic: true,
+        operations: vec![gaman_core::operations::Operation::InsertRow {
+            table_name: "documents".into(),
+            key: vec!["id".into()],
+            row: row.clone(),
+        }],
+    };
+    let response = CommandResponse::new(CommandResult::Make(MakeResult::Created(migration)));
+    let encoded = serde_json::to_value(response).unwrap();
+    assert_eq!(encoded["protocol_version"], 7);
+    assert_eq!(
+        encoded["result"]["value"]["migration"]["operations"][0]["row"][0]["json"]["metadata"],
+        "null"
+    );
 }
 
 /// Verifies legacy unfiltered generation payloads default to an empty filter

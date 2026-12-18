@@ -20,8 +20,10 @@ fn migrations() -> (Migration, Migration) {
         panic!("insert fixture")
     };
     let new = row.clone();
-    row.values
-        .insert("auxiliary_output_limit".into(), ManagedValue(3072.into()));
+    row.values.insert(
+        "auxiliary_output_limit".into(),
+        ManagedValue::from(serde_json::Value::from(3072)),
+    );
     let mut release = Migration::from_yaml_str("atomic: true\noperations: []").unwrap();
     release.id = "0002_release".into();
     release.dependencies = vec![initial.id.clone()];

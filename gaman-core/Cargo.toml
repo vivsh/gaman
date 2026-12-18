@@ -1,6 +1,6 @@
 [package]
 name = "gaman-core"
-version = "0.3.39"
+version = "0.3.40"
 edition = "2024"
 rust-version = "1.94"
 description = "Offline core engine for Gaman migrations"

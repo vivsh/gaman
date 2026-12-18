@@ -41,10 +41,9 @@ fn sqlite_affinity_matches_documented_examples_and_precedence() {
 /// Verifies the checked SQLite affinity examples remain aligned with its documented rules.
 #[test]
 fn sqlite_affinity_matches_the_checked_reference_manifest() {
-    let manifest: AffinityManifest = serde_yaml::from_str(include_str!(
-        "../../../../tests/catalogs/sqlite-affinity.yaml"
-    ))
-    .expect("checked SQLite affinity manifest must parse");
+    let manifest: AffinityManifest =
+        serde_yaml::from_str(include_str!("../../../tests/catalogs/sqlite-affinity.yaml"))
+            .expect("checked SQLite affinity manifest must parse");
 
     for example in manifest.examples {
         assert_eq!(

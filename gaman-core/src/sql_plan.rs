@@ -4,12 +4,19 @@ use thiserror::Error;
 
 use crate::dialects::{Dialect, DialectError};
 use crate::graphs::{GraphError, MigrationGraph};
+use crate::managed_rows::Execution;
 use crate::migrations::Migration;
 use crate::operations::Operation;
 use crate::replay::ReplayEngine;
 use crate::states::{
     Constraint, ForeignKey, Index, ReplayError, Schema, SchemaValidationError, Table, TriggerDef,
 };
+
+pub(crate) type Statement = (String, Execution);
+
+pub(crate) fn sql_only(plan: Vec<Statement>) -> Vec<String> {
+    plan.into_iter().map(|(sql, _)| sql).collect()
+}
 
 #[derive(Debug, Error)]
 pub enum SqlPlanError {
@@ -84,11 +91,18 @@ impl SqlPlanRenderer {
     }
 
     pub fn render_migrations(&self, migrations: &[Migration]) -> Result<Vec<String>, SqlPlanError> {
+        self.plan_migrations(migrations).map(sql_only)
+    }
+
+    pub(crate) fn plan_migrations(
+        &self,
+        migrations: &[Migration],
+    ) -> Result<Vec<Statement>, SqlPlanError> {
         let request = self.plan_forward_request(migrations)?;
         let mut statements = Vec::new();
         let mut state = self.replay_ids(&request.baseline_ids)?;
         for migration in migrations {
-            statements.extend(render_migration_sql(self.dialect, migration, &state)?);
+            statements.extend(plan_migration(self.dialect, migration, &state)?);
             apply_migration_to_state(&mut state, migration)?;
             state
                 .prepare_mut(&self.dialect)
@@ -104,12 +118,19 @@ impl SqlPlanRenderer {
         &self,
         migrations: &[Migration],
     ) -> Result<Vec<String>, SqlPlanError> {
+        self.plan_rollback(migrations).map(sql_only)
+    }
+
+    pub(crate) fn plan_rollback(
+        &self,
+        migrations: &[Migration],
+    ) -> Result<Vec<Statement>, SqlPlanError> {
         let request = self.plan_rollback_request(migrations)?;
         let rollback_migrations = rollback_migrations(migrations)?;
         let mut statements = Vec::new();
         let mut state = self.replay_ids(&request.baseline_ids)?;
         for migration in &rollback_migrations {
-            statements.extend(render_migration_sql(self.dialect, migration, &state)?);
+            statements.extend(plan_migration(self.dialect, migration, &state)?);
             apply_migration_to_state(&mut state, migration)?;
             state
                 .prepare_mut(&self.dialect)
@@ -128,6 +149,13 @@ impl SqlPlanRenderer {
 
     /// Renders untracked operations against the complete committed migration replay baseline.
     pub fn render_operations(&self, operations: &[Operation]) -> Result<Vec<String>, SqlPlanError> {
+        self.plan_operations(operations).map(sql_only)
+    }
+
+    pub(crate) fn plan_operations(
+        &self,
+        operations: &[Operation],
+    ) -> Result<Vec<Statement>, SqlPlanError> {
         let mut state = self.replay_ids(&self.ordered_ids)?;
         let migration = Migration {
             id: "9999_repair".to_string(),
@@ -138,7 +166,7 @@ impl SqlPlanRenderer {
         if let Some(rollback) = rollback_migrations(std::slice::from_ref(&migration))?.first() {
             apply_migration_to_state(&mut state, rollback)?;
         }
-        render_migration_sql(self.dialect, &migration, &state)
+        plan_migration(self.dialect, &migration, &state)
     }
 
     fn plan_forward_request(
@@ -302,6 +330,15 @@ pub fn render_migration_sql(
     migration: &Migration,
     start: &Schema,
 ) -> Result<Vec<String>, SqlPlanError> {
+    plan_migration(dialect, migration, start).map(sql_only)
+}
+
+/// Prepares structural context and retains checked execution semantics for each statement.
+fn plan_migration(
+    dialect: Dialect,
+    migration: &Migration,
+    start: &Schema,
+) -> Result<Vec<Statement>, SqlPlanError> {
     let migration = migration.canonicalized()?;
     let mut start = start.clone();
     start
@@ -322,7 +359,7 @@ pub fn render_migration_sql(
 
     let normalized = normalized_migration_for_rendering(&migration, &target);
     dialect
-        .migration_to_sql(&normalized, &start)
+        .plan_migration(&normalized, &start)
         .map_err(|source| SqlPlanError::Dialect {
             migration: migration.id.clone(),
             source,

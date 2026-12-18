@@ -1,0 +1,9 @@
+dependencies: [0003_json_null]
+operations:
+  - type: delete_row
+    table_name: documents
+    key: [id]
+    row:
+      - format: managed-json-v1
+        values: {id: managed}
+        json: {metadata: 'null'}

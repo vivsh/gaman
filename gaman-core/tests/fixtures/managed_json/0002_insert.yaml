@@ -1,0 +1,6 @@
+dependencies: [0001_documents]
+operations:
+  - type: insert_row
+    table_name: documents
+    key: [id]
+    row: {id: managed, metadata: null}

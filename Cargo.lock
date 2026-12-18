@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "gaman"
-version = "0.3.39"
+version = "0.3.40"
 dependencies = [
  "argh",
  "dotenvy",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "gaman-core"
-version = "0.3.39"
+version = "0.3.40"
 dependencies = [
  "argh",
  "chrono",

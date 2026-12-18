@@ -21,12 +21,12 @@ impl DialectProcessor for MysqlProcessor {
         &MYSQL_TOKENIZER
     }
 
-    fn migration_to_sql(
+    fn plan_migration(
         &self,
         migration: &Migration,
         start: &Schema,
-    ) -> Result<Vec<String>, DialectError> {
-        mysql_family::migration_to_sql(FamilyFlavor::Mysql, migration, start)
+    ) -> Result<Vec<crate::sql_plan::Statement>, DialectError> {
+        mysql_family::plan_migration(FamilyFlavor::Mysql, migration, start)
     }
 
     fn finalize_diff_operations(

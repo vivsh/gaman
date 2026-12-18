@@ -1,0 +1,8 @@
+operations:
+  - type: create_table
+    table:
+      name: documents
+      columns:
+        - {name: id, type: text, primary_key: true}
+        - {name: metadata, type: json, nullable: true}
+        - {name: note, type: text, nullable: true}

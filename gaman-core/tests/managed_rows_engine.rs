@@ -221,8 +221,14 @@ fn managed_migrations() -> (Migration, Migration) {
         ManagedRows {
             rows: vec![ManagedRow {
                 values: BTreeMap::from([
-                    ("id".to_string(), ManagedValue("approval".into())),
-                    ("name".to_string(), ManagedValue("review".into())),
+                    (
+                        "id".to_string(),
+                        ManagedValue::from(serde_json::Value::from("approval")),
+                    ),
+                    (
+                        "name".to_string(),
+                        ManagedValue::from(serde_json::Value::from("review")),
+                    ),
                 ]),
             }],
         },

@@ -29,7 +29,10 @@ pub(super) async fn generated(config: &Config) -> (Runner, Migration) {
         );
     desired.managed_rows.get_mut("model_profiles").unwrap().rows[0]
         .values
-        .insert("auxiliary_output_limit".into(), ManagedValue(3072.into()));
+        .insert(
+            "auxiliary_output_limit".into(),
+            ManagedValue::legacy(3072.into()),
+        );
     let next = planner
         .make_named_migration(desired, Some("add_field"), &[])
         .expect("generate migration")

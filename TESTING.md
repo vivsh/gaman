@@ -133,8 +133,8 @@ cargo test -p gaman-core --features sqlite
 
 Dialect catalogs improve alias normalization, suggestions, and TOFU prompts;
 they never reject a type merely because it is absent. PostgreSQL catalog
-references live in `tests/catalogs/postgres-native-types.yaml`; SQLite affinity
-examples live in `tests/catalogs/sqlite-affinity.yaml`. Core unit tests keep
+references live in `gaman-core/tests/catalogs/postgres-native-types.yaml`. SQLite affinity
+examples live in `gaman-core/tests/catalogs/sqlite-affinity.yaml`. Core unit tests keep
 both artifacts aligned with the implementation.
 
 To audit a pristine PostgreSQL server for new built-in catalog candidates, run:

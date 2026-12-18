@@ -55,11 +55,11 @@ pub enum Dialect {
 pub(crate) trait DialectProcessor: Sync {
     fn tokenizer(&self) -> &'static dyn SqlTokenizer;
 
-    fn migration_to_sql(
+    fn plan_migration(
         &self,
         migration: &Migration,
         start: &Schema,
-    ) -> Result<Vec<String>, DialectError>;
+    ) -> Result<Vec<crate::sql_plan::Statement>, DialectError>;
 
     fn finalize_diff_operations(
         &self,
@@ -233,10 +233,19 @@ impl Dialect {
     pub fn migration_to_sql(
         &self,
         migration: &Migration,
-        _start: &Schema,
+        start: &Schema,
     ) -> Result<Vec<String>, DialectError> {
+        self.plan_migration(migration, start)
+            .map(crate::sql_plan::sql_only)
+    }
+
+    pub(crate) fn plan_migration(
+        &self,
+        migration: &Migration,
+        start: &Schema,
+    ) -> Result<Vec<crate::sql_plan::Statement>, DialectError> {
         migration.validate_opaque_declarations()?;
-        self.processor().migration_to_sql(migration, _start)
+        self.processor().plan_migration(migration, start)
     }
 
     /// Reorders operations to satisfy database-specific execution constraints.
@@ -290,6 +299,7 @@ impl Dialect {
     }
 
     pub fn validate_schema(&self, schema: &Schema) -> Result<(), SchemaValidationError> {
+        crate::managed_rows::validate_json_schema(schema, *self)?;
         self.processor().validate_schema(schema)
     }
 

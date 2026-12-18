@@ -23,7 +23,9 @@ fn operation_to_sql(op: &Operation) -> Result<Vec<String>, DialectError> {
         operations: vec![op.clone()],
         atomic,
     };
-    POSTGRES.migration_to_sql(&migration, &Schema::default())
+    POSTGRES
+        .plan_migration(&migration, &Schema::default())
+        .map(crate::sql_plan::sql_only)
 }
 
 fn col(name: &str, t: &str) -> Column {
@@ -197,7 +199,7 @@ struct PostgresCatalogManifest {
 #[test]
 fn postgres_catalog_matches_the_checked_version_manifest() {
     let manifest: PostgresCatalogManifest = serde_yaml::from_str(include_str!(
-        "../../../../tests/catalogs/postgres-native-types.yaml"
+        "../../../tests/catalogs/postgres-native-types.yaml"
     ))
     .expect("checked PostgreSQL catalog manifest must parse");
 

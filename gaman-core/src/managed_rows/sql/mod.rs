@@ -3,4 +3,6 @@
 mod render;
 
 pub use render::render;
-pub(crate) use render::{literal, quote_ident, quote_qualified};
+pub(crate) use render::{
+    json_predicate, literal, quote_ident, quote_qualified, render_with_schema,
+};

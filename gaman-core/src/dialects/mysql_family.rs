@@ -30,15 +30,20 @@ impl FamilyFlavor {
     }
 }
 
-pub(super) fn migration_to_sql(
+pub(super) fn plan_migration(
     flavor: FamilyFlavor,
     migration: &Migration,
     start: &Schema,
-) -> Result<Vec<String>, DialectError> {
+) -> Result<Vec<crate::sql_plan::Statement>, DialectError> {
     validate_migration_with_state(migration, start, flavor)?;
     let mut sql = Vec::new();
     for operation in &migration.operations {
-        sql.extend(operation_sql(operation, flavor)?);
+        let execution = crate::managed_rows::Execution::for_operation(operation);
+        sql.extend(
+            operation_sql(operation, flavor)?
+                .into_iter()
+                .map(|statement| (statement, execution)),
+        );
     }
     Ok(sql)
 }
@@ -868,6 +873,14 @@ fn raw_create(raw: Option<&str>, kind: &str) -> Result<Vec<String>, DialectError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn migration_to_sql(
+        flavor: FamilyFlavor,
+        migration: &Migration,
+        start: &Schema,
+    ) -> Result<Vec<String>, DialectError> {
+        plan_migration(flavor, migration, start).map(crate::sql_plan::sql_only)
+    }
 
     /// Verifies MySQL rendering preserves modeled auto-increment and update metadata.
     #[test]
